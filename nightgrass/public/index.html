@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nightgrass</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23071410'/%3E%3Cpath d='M9 26c1-8 3-12 2-18M16 27c0-10 2-14 1-20M23 26c-1-7 2-11 1-16' stroke='%23e4ff6a' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <h1>Nightgrass</h1>
+    </div>
+    <input id="search" type="search" placeholder="Search names, folders, tags, ids" aria-label="Search">
+    <span class="grow"></span>
+    <button type="button" id="dupe-only" aria-pressed="false">Copies</button>
+    <button type="button" id="dupe-hide" aria-pressed="false">Hide copies</button>
+    <button type="button" id="open-files">Open files</button>
+    <button type="button" id="pick-folder">Choose folder</button>
+  </header>
+  <div class="kinds" role="group" aria-label="Kind">
+    <button type="button" data-kind="all" data-label="All" aria-pressed="true">All</button>
+    <button type="button" data-kind="image" data-label="Images">Images</button>
+    <button type="button" data-kind="font" data-label="Fonts">Fonts</button>
+    <button type="button" data-kind="video" data-label="Video">Video</button>
+    <button type="button" data-kind="audio" data-label="Audio">Audio</button>
+    <button type="button" data-kind="stream" data-label="Streams">Streams</button>
+    <button type="button" data-kind="feed" data-label="Feeds">Feeds</button>
+    <button type="button" data-kind="design" data-label="Design">Design</button>
+    <button type="button" data-kind="model" data-label="3D">3D</button>
+    <button type="button" data-kind="page" data-label="Pages">Pages</button>
+    <button type="button" data-kind="note" data-label="Notes">Notes</button>
+    <button type="button" data-kind="container" data-label="Containers">Containers</button>
+  </div>
+  <div id="dock">
+    <section id="library" aria-label="Library">
+      <div id="folders"></div>
+      <div class="list" id="file-list" tabindex="0"></div>
+      <p class="status" id="file-status">Reading folders.</p>
+      <button type="button" id="more" hidden>Load more</button>
+    </section>
+    <div class="splitter" data-split="library" role="separator" aria-orientation="vertical" aria-label="Resize library"></div>
+    <section id="stage" aria-label="Stage">
+      <div class="tabs" role="tablist" aria-label="Stage">
+        <button type="button" id="tab-canvas" aria-selected="true">Canvas</button>
+        <button type="button" id="tab-sheet" aria-selected="false">Sheet</button>
+        <button type="button" id="tab-specimen" aria-selected="false">Specimen</button>
+      </div>
+      <div id="viewport">
+        <canvas id="view" width="960" height="640"></canvas>
+        <video id="player" hidden controls></video>
+        <audio id="audio" hidden controls></audio>
+        <pre id="doc" hidden></pre>
+        <div id="specimen" hidden>
+          <textarea id="sample" aria-label="Sample text">Fireflies over wet grass</textarea>
+        </div>
+        <div id="sheet" hidden></div>
+        <img id="remote-still" hidden alt="">
+        <iframe id="page" hidden title="Document"></iframe>
+        <div id="card" hidden>
+          <p id="card-kicker"></p>
+          <h2 id="card-title"></h2>
+          <p id="card-body"></p>
+          <a id="card-link" href="#" target="_blank" rel="noreferrer">Open link</a>
+        </div>
+        <div id="empty"><p>Choose a folder, or paste a path. Pictures open here. Fonts open as a specimen. Video and audio play from the file Nightgrass serves.</p></div>
+      </div>
+      <div class="tools" id="image-tools">
+        <label>Bright <input id="bright" type="range" min="40" max="180" value="100"></label>
+        <label>Contrast <input id="contrast" type="range" min="40" max="180" value="100"></label>
+        <label>Color <input id="saturate" type="range" min="0" max="180" value="100"></label>
+        <button type="button" id="rot">Rotate</button>
+        <button type="button" id="flip">Flip</button>
+        <button type="button" id="fit">Fit</button>
+        <button type="button" data-size="16">16</button>
+        <button type="button" data-size="32">32</button>
+        <button type="button" data-size="48">48</button>
+        <button type="button" data-size="256">256</button>
+        <button type="button" id="reset">Reset</button>
+      </div>
+      <div class="tools" id="font-tools" hidden>
+        <label>Size <input id="font-size" type="range" min="28" max="200" value="92"></label>
+        <label>Spacing <input id="track" type="range" min="-40" max="200" value="0"></label>
+        <label>Leading <input id="lead" type="range" min="80" max="160" value="96"></label>
+        <button type="button" data-preset="night">Night line</button>
+        <button type="button" data-preset="pangram">Pangram</button>
+        <button type="button" data-preset="reading">Reading</button>
+        <button type="button" data-preset="figures">Figures</button>
+      </div>
+      <div class="formats" id="formats">
+        <button type="button" data-format="png">PNG</button>
+        <button type="button" data-format="jpg">JPG</button>
+        <button type="button" data-format="webp">WEBP</button>
+        <button type="button" data-format="bmp">BMP</button>
+        <button type="button" data-format="ico">ICO</button>
+        <button type="button" data-format="webm">WEBM</button>
+        <button type="button" data-format="dll" disabled title="DLL is a container. It can be scanned, not painted.">DLL</button>
+        <label>Quality <input id="quality" type="range" min="40" max="100" value="92"></label>
+      </div>
+    </section>
+    <div class="splitter" data-split="side" role="separator" aria-orientation="vertical" aria-label="Resize side panel"></div>
+    <section id="side" aria-label="Details">
+      <div class="tabs" role="tablist">
+        <button type="button" data-pane="tags" aria-selected="true">Tags</button>
+        <button type="button" data-pane="connections" aria-selected="false">Connections</button>
+        <button type="button" data-pane="note" aria-selected="false">Note</button>
+        <button type="button" data-pane="identity" aria-selected="false">Id</button>
+      </div>
+      <div class="pane show" id="tags-pane">
+        <p id="tag-lead">Tags show up after a file is selected.</p>
+        <div class="chips" id="auto-tags"></div>
+        <div class="row-actions">
+          <button type="button" id="autotag">Tag</button>
+          <span id="tag-source"></span>
+        </div>
+        <form id="tag-form">
+          <input id="tag-input" aria-label="Add a tag" placeholder="Add a tag">
+          <button type="submit">Add tag</button>
+        </form>
+        <div class="chips" id="user-tags"></div>
+      </div>
+      <div class="pane" id="connections-pane"></div>
+      <div class="pane" id="note-pane">
+        <div class="tools">
+          <button type="button" id="insert-links">Insert connections</button>
+        </div>
+        <textarea id="note" aria-label="Note"></textarea>
+      </div>
+      <div class="pane" id="identity-pane">
+        <p id="id-lead">Select a file to see its ids.</p>
+        <label>Custom id <input id="custom-id" spellcheck="false" placeholder="charm-ice"></label>
+        <button type="button" id="save-id">Save id</button>
+        <button type="button" id="copy-id">Copy id</button>
+        <dl id="id-list"></dl>
+      </div>
+    </section>
+  </div>
+</div>
+<input id="file-input" type="file" multiple hidden>
+<script src="/app.js"></script>
+</body>
+</html>
