@@ -1,4 +1,5 @@
-import { watch, type FSWatcher } from "node:fs";
+import { existsSync, readdirSync, statSync, watch, type FSWatcher } from "node:fs";
+import { homedir } from "node:os";
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,10 +14,77 @@ const INBOX = path.join(DATA_DIR, "inbox");
 const FEEDS_FILE = path.join(DATA_DIR, "feeds.json");
 const STREAMS_FILE = path.join(DATA_DIR, "streams.json");
 const STREAMS_ROOT = "nightgrass-streams";
-const FONTS = "Z:\\luxdev\\ludvig\\type\\unzipped-fonts";
-const ICONS = "C:\\Users\\gabri\\Desktop\\icons";
+const ENV_LIBRARY = process.env.NIGHTGRASS_LIBRARY ?? process.env.NIGHTGRASS_FONTS ?? "";
+const ENV_ICONS = process.env.NIGHTGRASS_ICONS ?? "";
 
 const SKIP = new Set(["node_modules", "target", "dist", ".git", "__pycache__", "__MACOSX"]);
+const HEAVY = new Set([...SKIP, "appdata", "windows", "program files", "program files (x86)", "library", "applications"]);
+
+function isDir(target: string): boolean {
+  try {
+    return statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function findNamedFolder(start: string, name: string, depth = 4): string {
+  let dir = path.resolve(start);
+  for (let level = 0; level <= depth; level++) {
+    const direct = path.join(dir, name);
+    if (isDir(direct)) return direct;
+    if (level === depth) break;
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(dir);
+    } catch {
+      return "";
+    }
+    for (const entry of entries.sort()) {
+      const lower = entry.toLowerCase();
+      if (lower.startsWith(".") || HEAVY.has(lower)) continue;
+      const nested = path.join(dir, entry, name);
+      if (isDir(nested)) return nested;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return "";
+}
+
+function discoverLibrary(): string {
+  if (ENV_LIBRARY && isDir(ENV_LIBRARY)) return path.resolve(ENV_LIBRARY);
+  for (const start of [APP_DIR, process.cwd()]) {
+    const found = findNamedFolder(start, "unzipped-fonts");
+    if (found) return found;
+  }
+  return findNamedFolder(homedir(), "unzipped-fonts", 3);
+}
+
+function discoverIcons(): string {
+  if (ENV_ICONS && isDir(ENV_ICONS)) return path.resolve(ENV_ICONS);
+  for (const candidate of [path.join(homedir(), "Desktop", "icons"), path.join(homedir(), "Desktop", "Icons")]) {
+    if (isDir(candidate)) return candidate;
+  }
+  return "";
+}
+
+const FONTS = discoverLibrary();
+const ICONS = discoverIcons();
+
+function nearbyFolder(name: string): string {
+  if (!FONTS) return "";
+  let dir = path.dirname(FONTS);
+  for (let level = 0; level < 4; level++) {
+    const candidate = path.join(dir, name);
+    if (isDir(candidate)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return "";
+}
 const RANK: Record<string, number> = {
   svg: 80, png: 70, avif: 65, webp: 60, jxl: 62, ico: 55, jpg: 50, jpeg: 50, gif: 40, bmp: 30, tif: 45, tiff: 45,
   woff2: 90, woff: 70, otf: 60, ttf: 50, otc: 40, ttc: 40,
@@ -84,14 +152,21 @@ type Item = {
   remoteUrl?: string;
 };
 
-const RECOMMENDED = [
-  { id: "icons", label: "Icon desk", path: ICONS, why: "Gallery, app icons, and theme packs" },
-  { id: "theme-ico", label: "Theme icons", path: path.join(ICONS, "theme-ico"), why: "Generated icon families" },
-  { id: "fonts", label: "Ludvig fonts", path: FONTS, why: "The font library Nightgrass already reads" },
-  { id: "brands", label: "Brand kits", path: "Z:\\luxdev\\ludvig\\brand-kits", why: "Logos and brand stills" },
-  { id: "components", label: "Components", path: "Z:\\luxdev\\ludvig\\components", why: "Component pictures" },
-  { id: "frames", label: "Harness frames", path: "Z:\\luxdev\\ludvig\\harness-ui-frames", why: "UI frames" },
-];
+type Suggestion = { id: string; label: string; path: string; why: string };
+
+function recommendedList(): Suggestion[] {
+  const list: Suggestion[] = [];
+  const add = (id: string, label: string, folder: string, why: string) => {
+    if (folder && isDir(folder)) list.push({ id, label, path: folder, why });
+  };
+  add("icons", "Icon desk", ICONS, "Gallery, app icons, and theme packs");
+  add("theme-ico", "Theme icons", ICONS ? path.join(ICONS, "theme-ico") : "", "Generated icon families");
+  add("fonts", "Ludvig fonts", FONTS, "The font library Nightgrass already reads");
+  add("brands", "Brand kits", nearbyFolder("brand-kits"), "Logos and brand stills");
+  add("components", "Components", nearbyFolder("components"), "Component pictures");
+  add("frames", "Harness frames", nearbyFolder("harness-ui-frames"), "UI frames");
+  return list;
+}
 
 let roots: Root[] = [];
 let feeds: Live[] = [];
@@ -314,7 +389,7 @@ async function loadRoots(): Promise<void> {
     roots = [];
   }
   if (!existed) {
-    for (const folder of [ICONS, FONTS]) {
+    for (const folder of [ICONS, FONTS].filter(Boolean)) {
       try {
         const info = await stat(folder);
         if (info.isDirectory()) {
@@ -607,7 +682,7 @@ function stateBody() {
         count: streams.length,
       }] : []),
     ],
-    recommended: RECOMMENDED.map((folder) => ({
+    recommended: recommendedList().map((folder) => ({
       ...folder,
       open: roots.some((root) => root.path.toLowerCase() === folder.path.toLowerCase()),
     })),
@@ -1005,7 +1080,7 @@ Bun.serve({
           if (picked.error || !picked.path) return json({ error: picked.error ?? "The folder window did not open." }, 400);
           folder = picked.path;
         } else if (body.recommend) {
-          folder = RECOMMENDED.find((entry) => entry.id === body.recommend)?.path;
+          folder = recommendedList().find((entry) => entry.id === body.recommend)?.path;
         }
         if (!folder) return json({ error: "Send a folder path." }, 400);
         const added = await addRoot(folder);

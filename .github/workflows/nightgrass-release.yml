@@ -1,0 +1,63 @@
+name: Nightgrass Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "nightgrass/**"
+      - ".github/workflows/nightgrass-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
+
+      - name: Read version
+        id: version
+        run: |
+          $match = Select-String -Path nightgrass/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"'
+          $version = $match.Matches[0].Groups[1].Value
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build
+        working-directory: nightgrass
+        run: |
+          cargo build --release --target x86_64-pc-windows-msvc
+          cargo build --release --target aarch64-pc-windows-msvc
+
+      - name: Stage installable
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $stage = "stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item nightgrass/target/x86_64-pc-windows-msvc/release/Nightgrass.exe "$stage/Nightgrass-x64.exe"
+          Copy-Item nightgrass/target/aarch64-pc-windows-msvc/release/Nightgrass.exe "$stage/Nightgrass-arm64.exe"
+          Copy-Item nightgrass/packaging/install-release.ps1 "$stage/install.ps1"
+          Copy-Item nightgrass/packaging/Nightgrass-Setup.cmd "$stage/Nightgrass-Setup.cmd"
+          Compress-Archive -Path "$stage/*" -DestinationPath "Nightgrass-$version-windows.zip" -Force
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v${{ steps.version.outputs.version }}"
+          $zip = "Nightgrass-${{ steps.version.outputs.version }}-windows.zip"
+          $repo = "${{ github.repository }}"
+          gh release view $tag --repo $repo *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --repo $repo --title "Nightgrass $tag" --notes "Nightgrass $tag"
+          }
+          gh release upload $tag "stage/Nightgrass-x64.exe" "stage/Nightgrass-arm64.exe" $zip --repo $repo --clobber
+          Write-Output "published $tag for $repo"

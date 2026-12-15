@@ -23,7 +23,7 @@ const PAGE: &str = include_str!("../web/index.html");
 const CSS: &str = include_str!("../meadow.css");
 const JS: &str = include_str!("../web/app.js");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const REPO: &str = "LuxDevNet/ludvig-fonts";
+const REPO: &str = "LuxDevNet/type";
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct Root {
@@ -997,16 +997,42 @@ fn load_roots(app: &mut App) {
             app.roots = roots;
         }
     }
-    if app.roots.is_empty() && !app.library.is_empty() {
-        app.roots.push(Root {
-            id: hash_id(&app.library.to_lowercase()),
-            path: app.library.clone(),
-            label: "Ludvig library".into(),
-        });
-        let roots = app.roots.clone();
-        let _ = fs::create_dir_all(data_dir());
-        let _ = fs::write(roots_file(), serde_json::to_string_pretty(&roots).unwrap_or_else(|_| "[]".into()));
+    let mut changed = false;
+    let library = app.library.clone();
+    if !library.is_empty() {
+        for root in &mut app.roots {
+            let missing = !Path::new(&root.path).is_dir();
+            let looks_like_library = root.label.eq_ignore_ascii_case("Ludvig library")
+                || root.path.replace('\\', "/").to_lowercase().ends_with("/unzipped-fonts");
+            if missing && looks_like_library && root.path.to_lowercase() != library.to_lowercase() {
+                root.path = library.clone();
+                root.id = hash_id(&library.to_lowercase());
+                changed = true;
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        let before = app.roots.len();
+        app.roots.retain(|root| seen.insert(root.path.to_lowercase()));
+        if app.roots.len() != before {
+            changed = true;
+        }
+        if app.roots.is_empty() {
+            app.roots.push(Root {
+                id: hash_id(&library.to_lowercase()),
+                path: library,
+                label: "Ludvig library".into(),
+            });
+            changed = true;
+        }
     }
+    if changed {
+        save_roots_data(&app.roots);
+    }
+}
+
+fn save_roots_data(roots: &[Root]) {
+    let _ = fs::create_dir_all(data_dir());
+    let _ = fs::write(roots_file(), serde_json::to_string_pretty(roots).unwrap_or_else(|_| "[]".into()));
 }
 
 fn save_roots(state: &Mutex<App>) {
@@ -1034,6 +1060,12 @@ fn log_line(line: &str) {
 }
 
 fn find_library() -> Option<String> {
+    if let Ok(override_path) = std::env::var("NIGHTGRASS_LIBRARY") {
+        let candidate = PathBuf::from(&override_path);
+        if candidate.is_dir() {
+            return Some(library_path(candidate));
+        }
+    }
     let mut starts = Vec::new();
     if let Ok(cwd) = std::env::current_dir() {
         starts.push(cwd);
@@ -1049,13 +1081,77 @@ fn find_library() -> Option<String> {
             let Some(dir) = current else { break };
             let candidate = dir.join("unzipped-fonts");
             if candidate.is_dir() {
-                let resolved = fs::canonicalize(&candidate).unwrap_or(candidate);
-                return Some(plain(&resolved).to_string_lossy().to_string());
+                return Some(library_path(candidate));
             }
             current = dir.parent();
         }
     }
+    // The app may be installed outside the repository: look near the user profile
+    // and working directory instead of assuming a fixed drive or folder name.
+    let mut bases: Vec<PathBuf> = Vec::new();
+    for key in ["USERPROFILE", "HOME"] {
+        if let Ok(value) = std::env::var(key) {
+            if !value.is_empty() {
+                bases.push(PathBuf::from(value));
+            }
+        }
+    }
+    bases.push(std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    for base in bases {
+        if let Some(found) = search_for_library(&base, 4) {
+            return Some(found);
+        }
+    }
     None
+}
+
+fn search_for_library(base: &Path, depth: usize) -> Option<String> {
+    let direct = base.join("unzipped-fonts");
+    if direct.is_dir() {
+        return Some(library_path(direct));
+    }
+    if depth == 0 {
+        return None;
+    }
+    let mut children: Vec<PathBuf> = fs::read_dir(base)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            if !path.is_dir() {
+                return false;
+            }
+            path.file_name()
+                .map(|name| {
+                    let name = name.to_string_lossy().to_lowercase();
+                    !name.starts_with('.')
+                        && !matches!(
+                            name.as_str(),
+                            "node_modules"
+                                | "target"
+                                | "appdata"
+                                | "windows"
+                                | "program files"
+                                | "program files (x86)"
+                                | "library"
+                                | "applications"
+                        )
+                })
+                .unwrap_or(false)
+        })
+        .collect();
+    children.sort();
+    for child in children {
+        if let Some(found) = search_for_library(&child, depth - 1) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn library_path(candidate: PathBuf) -> String {
+    let resolved = fs::canonicalize(&candidate).unwrap_or(candidate);
+    plain(&resolved).to_string_lossy().to_string()
 }
 
 fn plain(path: &Path) -> PathBuf {
